@@ -1,2 +1,73 @@
-imports/*
-frontend
+# ---------- Dependencies ----------
+node_modules/
+.pnpm-store/
+
+# ---------- Build Outputs ----------
+dist/
+build/
+.next/
+out/
+
+# ---------- Turbo ----------
+.turbo/
+
+# ---------- Environment ----------
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# ---------- IDE ----------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+# ---------- OS ----------
+.DS_Store
+Thumbs.db
+
+# ---------- Prisma ----------
+prisma/generated/
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.uv/
+*.egg-info/
+*.egg
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# ---------- Testing / Coverage ----------
+coverage/
+*.lcov
+.nyc_output/
+htmlcov/
+
+# ---------- Docker ----------
+docker-compose.override.yml
+
+# ---------- Logs ----------
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ---------- Misc ----------
+*.tsbuildinfo
+.cache/
+
+# ---------- Reference / Imports (not part of the monorepo) ----------
+imports/
+frontend/
