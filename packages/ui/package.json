@@ -11,6 +11,9 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@taskflow/utils": "workspace:*",
+    "framer-motion": "^12.40.0",
+    "lucide-react": "^1.18.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },

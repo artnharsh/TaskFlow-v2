@@ -137,6 +137,10 @@ importers:
         version: 5.9.3
 
   packages/constants:
+    dependencies:
+      '@taskflow/types':
+        specifier: workspace:*
+        version: link:../types
     devDependencies:
       typescript:
         specifier: 'catalog:'
@@ -150,6 +154,15 @@ importers:
 
   packages/ui:
     dependencies:
+      '@taskflow/utils':
+        specifier: workspace:*
+        version: link:../utils
+      framer-motion:
+        specifier: ^12.40.0
+        version: 12.42.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      lucide-react:
+        specifier: ^1.18.0
+        version: 1.24.0(react@19.2.7)
       react:
         specifier: ^19.2.6
         version: 19.2.7
@@ -168,6 +181,10 @@ importers:
         version: 5.9.3
 
   packages/utils:
+    dependencies:
+      date-fns:
+        specifier: ^4.4.0
+        version: 4.4.0
     devDependencies:
       typescript:
         specifier: 'catalog:'
