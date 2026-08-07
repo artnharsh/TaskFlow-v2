@@ -1,6 +1,7 @@
 // ============================================
 // TaskFlow v2 — Prisma Schema
 // Single source of truth for the database
+// 33 models · Translated from imports/schema.dbml
 // ============================================
 
 generator client {
@@ -14,5 +15,714 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Schema models will be added in Phase 3
-// Based on the 33-table DBML schema in imports/schema.dbml
+// ──────────────────────────────────────────────
+// ENUMS
+// ──────────────────────────────────────────────
+
+enum TaskPriority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum TaskSource {
+  manual
+  ai_generated
+  ai_breakdown
+  recurring
+}
+
+enum DependencyType {
+  blocks
+  blocked_by
+}
+
+enum MilestoneStatus {
+  open
+  completed
+  cancelled
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum InsightType {
+  risk_flag
+  summary
+  recommendation
+}
+
+enum InsightStatus {
+  active
+  dismissed
+  resolved
+}
+
+enum NotificationType {
+  mention
+  assignment
+  comment
+  due_soon
+  approval
+  system
+}
+
+enum AuditTargetType {
+  board
+  task
+  user
+  role
+}
+
+enum ReactionEntityType {
+  comment
+  task
+}
+
+enum CustomFieldType {
+  text
+  number
+  date
+  select
+  checkbox
+}
+
+enum KnowledgeDocStatus {
+  processing
+  ready
+  failed
+}
+
+// ──────────────────────────────────────────────
+// CORE AUTH & RBAC
+// ──────────────────────────────────────────────
+
+model User {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name              String
+  email             String   @unique
+  password_hash     String
+  avatar_url        String?
+  is_email_verified Boolean  @default(false)
+  preferences       Json     @default("{}")
+  created_at        DateTime @default(now()) @db.Timestamptz
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  // Relations
+  refresh_tokens      RefreshToken[]
+  oauth_accounts      OAuthAccount[]
+  email_verifications EmailVerification[]
+  owned_boards        Board[]              @relation("board_owner")
+  board_memberships   BoardMember[]
+  assigned_tasks      Task[]               @relation("task_assignee")
+  created_tasks       Task[]               @relation("task_creator")
+  created_subtasks    Subtask[]
+  created_recurrences TaskRecurrence[]
+  created_milestones  Milestone[]
+  task_versions       TaskVersion[]
+  requested_approvals Approval[]           @relation("approval_requester")
+  approver_approvals  Approval[]           @relation("approval_approver")
+  comments            Comment[]
+  mentions            Mention[]
+  reactions           Reaction[]
+  uploaded_attachments Attachment[]
+  notifications       Notification[]
+  task_transitions    TaskTransition[]
+  activities          Activity[]
+  audit_logs          AuditLog[]
+  uploaded_knowledge  KnowledgeDocument[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @db.Uuid
+  token_hash String   @unique
+  family     String   @unique
+  is_revoked Boolean  @default(false)
+  expires_at DateTime @db.Timestamptz
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model OAuthAccount {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String   @db.Uuid
+  provider            String
+  provider_account_id String
+  access_token        String?
+  refresh_token       String?
+  expires_at          DateTime? @db.Timestamptz
+  created_at          DateTime  @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([provider, provider_account_id], name: "idx_oauth_provider_unique")
+  @@index([user_id], name: "idx_oauth_user")
+  @@map("oauth_accounts")
+}
+
+model EmailVerification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  expires_at DateTime  @db.Timestamptz
+  used_at    DateTime? @db.Timestamptz
+  created_at DateTime  @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], name: "idx_email_verif_user")
+  @@map("email_verifications")
+}
+
+model Role {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @unique
+  description String?
+  is_default  Boolean  @default(false)
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  role_permissions RolePermission[]
+  board_members    BoardMember[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  action      String  @unique
+  description String?
+
+  role_permissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  role_id       String @db.Uuid
+  permission_id String @db.Uuid
+
+  role       Role       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+  @@map("role_permissions")
+}
+
+// ──────────────────────────────────────────────
+// BOARDS & MEMBERSHIP
+// ──────────────────────────────────────────────
+
+model Board {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title       String
+  description String?
+  color       String?
+  owner_id    String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamptz
+  updated_at  DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deleted_at  DateTime? @db.Timestamptz
+
+  owner    User          @relation("board_owner", fields: [owner_id], references: [id])
+  members  BoardMember[]
+  columns  Column[]
+  labels   Label[]
+  tasks    Task[]
+  recurrences  TaskRecurrence[]
+  milestones   Milestone[]
+  transitions  TaskTransition[]
+  activities   Activity[]
+  ai_insights  AIInsight[]
+  knowledge_docs KnowledgeDocument[]
+
+  @@index([owner_id], name: "idx_boards_owner")
+  @@map("boards")
+}
+
+model BoardMember {
+  board_id  String   @db.Uuid
+  user_id   String   @db.Uuid
+  role_id   String   @db.Uuid
+  joined_at DateTime @default(now()) @db.Timestamptz
+
+  board Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role  Role  @relation(fields: [role_id], references: [id])
+
+  @@id([board_id, user_id])
+  @@index([user_id], name: "idx_board_members_user")
+  @@map("board_members")
+}
+
+model Column {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id   String    @db.Uuid
+  title      String
+  position   Float
+  created_at DateTime  @default(now()) @db.Timestamptz
+  deleted_at DateTime? @db.Timestamptz
+
+  board            Board            @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  tasks            Task[]
+  from_transitions TaskTransition[] @relation("transition_from")
+  to_transitions   TaskTransition[] @relation("transition_to")
+
+  @@index([board_id], name: "idx_columns_board")
+  @@map("columns")
+}
+
+// ──────────────────────────────────────────────
+// LABELS
+// ──────────────────────────────────────────────
+
+model Label {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id   String   @db.Uuid
+  name       String
+  color      String
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  board      Board       @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  task_labels TaskLabel[]
+
+  @@index([board_id], name: "idx_labels_board")
+  @@map("labels")
+}
+
+model TaskLabel {
+  task_id  String @db.Uuid
+  label_id String @db.Uuid
+
+  task  Task  @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [label_id], references: [id], onDelete: Cascade)
+
+  @@id([task_id, label_id])
+  @@index([task_id], name: "idx_task_labels_task")
+  @@index([label_id], name: "idx_task_labels_label")
+  @@map("task_labels")
+}
+
+// ──────────────────────────────────────────────
+// TASKS & EXTENSIONS
+// ──────────────────────────────────────────────
+
+model Task {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id     String        @db.Uuid
+  column_id    String        @db.Uuid
+  title        String
+  description  String?
+  priority     TaskPriority  @default(medium)
+  due_date     DateTime?     @db.Timestamptz
+  assignee_id  String?       @db.Uuid
+  position     Float
+  created_by   String        @db.Uuid
+  source       TaskSource    @default(manual)
+  milestone_id String?       @db.Uuid
+  created_at   DateTime      @default(now()) @db.Timestamptz
+  updated_at   DateTime      @default(now()) @updatedAt @db.Timestamptz
+  deleted_at   DateTime?     @db.Timestamptz
+
+  board        Board         @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  column       Column        @relation(fields: [column_id], references: [id])
+  assignee     User?         @relation("task_assignee", fields: [assignee_id], references: [id])
+  creator      User          @relation("task_creator", fields: [created_by], references: [id])
+  milestone    Milestone?    @relation(fields: [milestone_id], references: [id])
+  subtasks     Subtask[]
+  task_labels  TaskLabel[]
+  comments     Comment[]
+  attachments  Attachment[]
+  versions     TaskVersion[]
+  approvals    Approval[]
+  custom_field_values CustomFieldValue[]
+  dependencies_as_task  TaskDependency[] @relation("dep_task")
+  dependencies_as_dep   TaskDependency[] @relation("dep_depends_on")
+  transitions  TaskTransition[]
+  recurrence_templates TaskRecurrence[]
+
+  @@index([board_id], name: "idx_tasks_board")
+  @@index([column_id], name: "idx_tasks_column")
+  @@index([assignee_id], name: "idx_tasks_assignee")
+  @@index([milestone_id], name: "idx_tasks_milestone")
+  @@map("tasks")
+}
+
+model Subtask {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id      String   @db.Uuid
+  title        String
+  is_completed Boolean  @default(false)
+  position     Int
+  created_by   String   @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamptz
+  updated_at   DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  task    Task @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  creator User @relation(fields: [created_by], references: [id])
+
+  @@index([task_id], name: "idx_subtasks_task")
+  @@map("subtasks")
+}
+
+model TaskDependency {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id       String         @db.Uuid
+  depends_on_id String         @db.Uuid
+  type          DependencyType
+  created_at    DateTime       @default(now()) @db.Timestamptz
+
+  task       Task @relation("dep_task", fields: [task_id], references: [id], onDelete: Cascade)
+  depends_on Task @relation("dep_depends_on", fields: [depends_on_id], references: [id], onDelete: Cascade)
+
+  @@unique([task_id, depends_on_id], name: "idx_task_deps_unique")
+  @@map("task_dependencies")
+}
+
+model TaskRecurrence {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id         String    @db.Uuid
+  template_task_id String    @db.Uuid
+  rrule            String
+  next_run_at      DateTime  @db.Timestamptz
+  last_run_at      DateTime? @db.Timestamptz
+  is_active        Boolean   @default(true)
+  created_by       String    @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamptz
+
+  board         Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  template_task Task  @relation(fields: [template_task_id], references: [id])
+  creator       User  @relation(fields: [created_by], references: [id])
+
+  @@index([board_id], name: "idx_recurrences_board")
+  @@index([next_run_at], name: "idx_recurrences_next_run")
+  @@map("task_recurrences")
+}
+
+model Milestone {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id     String          @db.Uuid
+  title        String
+  description  String?
+  due_date     DateTime?       @db.Timestamptz
+  status       MilestoneStatus @default(open)
+  created_by   String          @db.Uuid
+  created_at   DateTime        @default(now()) @db.Timestamptz
+  completed_at DateTime?       @db.Timestamptz
+
+  board   Board  @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  creator User   @relation(fields: [created_by], references: [id])
+  tasks   Task[]
+
+  @@index([board_id], name: "idx_milestones_board")
+  @@map("milestones")
+}
+
+model TaskVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id        String   @db.Uuid
+  version_number Int
+  snapshot       Json
+  changed_fields String[]
+  changed_by     String   @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamptz
+
+  task    Task @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  changer User @relation(fields: [changed_by], references: [id])
+
+  @@unique([task_id, version_number], name: "idx_task_versions_unique")
+  @@index([task_id], name: "idx_task_versions_task")
+  @@map("task_versions")
+}
+
+// ──────────────────────────────────────────────
+// APPROVAL WORKFLOWS
+// ──────────────────────────────────────────────
+
+model Approval {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id      String         @db.Uuid
+  requested_by String         @db.Uuid
+  approver_id  String         @db.Uuid
+  status       ApprovalStatus @default(pending)
+  comment      String?
+  requested_at DateTime       @default(now()) @db.Timestamptz
+  responded_at DateTime?      @db.Timestamptz
+
+  task      Task @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  requester User @relation("approval_requester", fields: [requested_by], references: [id])
+  approver  User @relation("approval_approver", fields: [approver_id], references: [id])
+
+  @@unique([task_id, approver_id], name: "idx_approvals_unique")
+  @@index([task_id], name: "idx_approvals_task")
+  @@index([approver_id], name: "idx_approvals_approver")
+  @@map("approvals")
+}
+
+// ──────────────────────────────────────────────
+// CUSTOM FIELDS
+// ──────────────────────────────────────────────
+
+model CustomFieldDefinition {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id    String          @db.Uuid
+  name        String
+  field_type  CustomFieldType
+  options     Json?
+  position    Int
+  is_required Boolean         @default(false)
+  created_at  DateTime        @default(now()) @db.Timestamptz
+
+  board  Board              @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  values CustomFieldValue[]
+
+  @@index([board_id], name: "idx_custom_fields_board")
+  @@map("custom_field_definitions")
+}
+
+model CustomFieldValue {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id    String   @db.Uuid
+  field_id   String   @db.Uuid
+  value      Json
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  task  Task                  @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  field CustomFieldDefinition @relation(fields: [field_id], references: [id], onDelete: Cascade)
+
+  @@unique([task_id, field_id], name: "idx_custom_field_values_unique")
+  @@index([task_id], name: "idx_custom_field_values_task")
+  @@map("custom_field_values")
+}
+
+// ──────────────────────────────────────────────
+// COMMENTS & MENTIONS
+// ──────────────────────────────────────────────
+
+model Comment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id    String   @db.Uuid
+  author_id  String   @db.Uuid
+  parent_id  String?  @db.Uuid
+  body       String
+  created_at DateTime @default(now()) @db.Timestamptz
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  task     Task      @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  author   User      @relation(fields: [author_id], references: [id])
+  parent   Comment?  @relation("comment_replies", fields: [parent_id], references: [id])
+  replies  Comment[] @relation("comment_replies")
+  mentions Mention[]
+
+  @@index([task_id], name: "idx_comments_task")
+  @@index([parent_id], name: "idx_comments_parent")
+  @@map("comments")
+}
+
+model Mention {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  comment_id String   @db.Uuid
+  user_id    String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  comment Comment @relation(fields: [comment_id], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [user_id], references: [id])
+
+  @@index([user_id], name: "idx_mentions_user")
+  @@index([comment_id], name: "idx_mentions_comment")
+  @@map("mentions")
+}
+
+model Reaction {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entity_type ReactionEntityType
+  entity_id   String             @db.Uuid
+  user_id     String             @db.Uuid
+  emoji       String
+  created_at  DateTime           @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@unique([entity_type, entity_id, user_id, emoji], name: "idx_reactions_unique")
+  @@index([entity_type, entity_id], name: "idx_reactions_entity")
+  @@map("reactions")
+}
+
+model Attachment {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id     String   @db.Uuid
+  uploaded_by String   @db.Uuid
+  file_name   String
+  file_url    String
+  mime_type   String
+  file_size   Int
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  task     Task @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  uploader User @relation(fields: [uploaded_by], references: [id])
+
+  @@index([task_id], name: "idx_attachments_task")
+  @@map("attachments")
+}
+
+// ──────────────────────────────────────────────
+// NOTIFICATIONS
+// ──────────────────────────────────────────────
+
+model Notification {
+  id         String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String           @db.Uuid
+  type       NotificationType
+  title      String
+  message    String?
+  metadata   Json?
+  is_read    Boolean          @default(false)
+  read_at    DateTime?        @db.Timestamptz
+  created_at DateTime         @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, is_read], name: "idx_notifications_user_unread")
+  @@index([user_id, created_at], name: "idx_notifications_user_created")
+  @@map("notifications")
+}
+
+// ──────────────────────────────────────────────
+// ANALYTICS
+// ──────────────────────────────────────────────
+
+model TaskTransition {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id         String   @db.Uuid
+  board_id        String   @db.Uuid
+  from_column_id  String?  @db.Uuid
+  to_column_id    String   @db.Uuid
+  moved_by        String   @db.Uuid
+  transitioned_at DateTime @default(now()) @db.Timestamptz
+
+  task        Task    @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  board       Board   @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  from_column Column? @relation("transition_from", fields: [from_column_id], references: [id])
+  to_column   Column  @relation("transition_to", fields: [to_column_id], references: [id])
+  mover       User    @relation(fields: [moved_by], references: [id])
+
+  @@index([task_id], name: "idx_transitions_task")
+  @@index([board_id], name: "idx_transitions_board")
+  @@index([transitioned_at], name: "idx_transitions_time")
+  @@map("task_transitions")
+}
+
+// ──────────────────────────────────────────────
+// AUDIT & ACTIVITY
+// ──────────────────────────────────────────────
+
+model Activity {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id   String   @db.Uuid
+  user_id    String   @db.Uuid
+  action     String
+  message    String?
+  metadata   Json?
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  board Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [user_id], references: [id])
+
+  @@index([board_id], name: "idx_activities_board")
+  @@map("activities")
+}
+
+model AuditLog {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String          @db.Uuid
+  action      String
+  target_type AuditTargetType
+  target_id   String?         @db.Uuid
+  old_value   Json?
+  new_value   Json?
+  ip_address  String?
+  created_at  DateTime        @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id], name: "idx_audit_user")
+  @@index([target_type, target_id], name: "idx_audit_target")
+  @@map("audit_logs")
+}
+
+// ──────────────────────────────────────────────
+// AI & RAG
+// ──────────────────────────────────────────────
+
+model AIInsight {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id     String        @db.Uuid
+  insight_type InsightType
+  title        String
+  description  String?
+  metadata     Json?
+  status       InsightStatus @default(active)
+  created_at   DateTime      @default(now()) @db.Timestamptz
+  expires_at   DateTime?     @db.Timestamptz
+
+  board Board @relation(fields: [board_id], references: [id], onDelete: Cascade)
+
+  @@index([board_id], name: "idx_ai_insights_board")
+  @@index([board_id, status], name: "idx_ai_insights_active")
+  @@map("ai_insights")
+}
+
+model Embedding {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entity_type  String
+  entity_id    String   @db.Uuid
+  // Note: embedding vector stored as pgvector VECTOR(1536) — managed via raw SQL migration
+  model        String
+  content_hash String
+  created_at   DateTime @default(now()) @db.Timestamptz
+
+  @@unique([entity_type, entity_id], name: "idx_embeddings_entity")
+  @@map("embeddings")
+}
+
+model KnowledgeDocument {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  board_id    String             @db.Uuid
+  uploaded_by String             @db.Uuid
+  title       String
+  file_url    String
+  mime_type   String
+  file_size   Int
+  status      KnowledgeDocStatus @default(processing)
+  chunk_count Int                @default(0)
+  created_at  DateTime           @default(now()) @db.Timestamptz
+
+  board    Board            @relation(fields: [board_id], references: [id], onDelete: Cascade)
+  uploader User             @relation(fields: [uploaded_by], references: [id])
+  chunks   KnowledgeChunk[]
+
+  @@index([board_id], name: "idx_knowledge_docs_board")
+  @@map("knowledge_documents")
+}
+
+model KnowledgeChunk {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  document_id String   @db.Uuid
+  chunk_index Int
+  content     String
+  token_count Int
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  document KnowledgeDocument @relation(fields: [document_id], references: [id], onDelete: Cascade)
+
+  @@index([document_id], name: "idx_chunks_document")
+  @@map("knowledge_chunks")
+}
