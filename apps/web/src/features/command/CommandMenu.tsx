@@ -1,10 +1,23 @@
-import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Search, Plus, LayoutGrid, LayoutDashboard, CornerDownLeft, CheckSquare, Calendar, Users, Settings } from "lucide-react";
+import {
+  Calendar,
+  CheckSquare,
+  CornerDownLeft,
+  LayoutDashboard,
+  LayoutGrid,
+  MessageSquare,
+  Plus,
+  Search,
+  Settings,
+  Users,
+} from "lucide-react";
 import { cn } from "@taskflow/utils";
+import { searchApi } from "../../services/endpoints";
 import { useBoardStore } from "../../stores/boardStore";
+import type { SearchResponseDTO } from "../../types/models";
 
 interface CommandItem {
   id: string;
@@ -26,24 +39,61 @@ const CommandMenu = ({ open, onClose, onCreateBoard }: CommandMenuProps) => {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [searchResults, setSearchResults] = useState<SearchResponseDTO | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setQuery("");
       setActive(0);
+      setSearchResults(null);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [open]);
 
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || trimmed.length < 2) {
+      setSearchResults(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchApi
+        .search(trimmed)
+        .then((res) => setSearchResults(res))
+        .catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [open, query]);
+
   const items: CommandItem[] = useMemo(() => {
     const actions: CommandItem[] = [
       { id: "create", label: "Create new board", icon: Plus, onSelect: onCreateBoard },
-      { id: "dashboard", label: "Go to dashboard", icon: LayoutDashboard, onSelect: () => navigate("/dashboard") },
-      { id: "my-tasks", label: "Go to My Tasks", icon: CheckSquare, onSelect: () => navigate("/my-tasks") },
-      { id: "calendar", label: "Go to Calendar", icon: Calendar, onSelect: () => navigate("/calendar") },
+      {
+        id: "dashboard",
+        label: "Go to dashboard",
+        icon: LayoutDashboard,
+        onSelect: () => navigate("/dashboard"),
+      },
+      {
+        id: "my-tasks",
+        label: "Go to My Tasks",
+        icon: CheckSquare,
+        onSelect: () => navigate("/my-tasks"),
+      },
+      {
+        id: "calendar",
+        label: "Go to Calendar",
+        icon: Calendar,
+        onSelect: () => navigate("/calendar"),
+      },
       { id: "team", label: "Go to Team", icon: Users, onSelect: () => navigate("/team") },
-      { id: "settings", label: "Go to Settings", icon: Settings, onSelect: () => navigate("/settings") },
+      {
+        id: "settings",
+        label: "Go to Settings",
+        icon: Settings,
+        onSelect: () => navigate("/settings"),
+      },
     ];
     const boardItems: CommandItem[] = boards.map((b) => ({
       id: `board-${b.id}`,
@@ -55,9 +105,26 @@ const CommandMenu = ({ open, onClose, onCreateBoard }: CommandMenuProps) => {
     }));
     const all = [...actions, ...boardItems];
     if (!query.trim()) return all;
+
     const q = query.toLowerCase();
-    return all.filter((i) => i.label.toLowerCase().includes(q));
-  }, [boards, query, navigate, onCreateBoard]);
+    const localMatches = all.filter((i) => i.label.toLowerCase().includes(q));
+    const taskHits: CommandItem[] = (searchResults?.tasks || []).map((t) => ({
+      id: `task-${t.id}`,
+      label: t.title,
+      sub: t.board_title ? `Task · ${t.board_title}` : "Task",
+      icon: CheckSquare,
+      onSelect: () => navigate(`/board/${t.board_id}`),
+    }));
+    const commentHits: CommandItem[] = (searchResults?.comments || []).map((c) => ({
+      id: `comment-${c.id}`,
+      label: c.body.slice(0, 72),
+      sub: c.task_title ? `Comment on ${c.task_title}` : "Comment",
+      icon: MessageSquare,
+      onSelect: () => navigate(`/board/${c.board_id}`),
+    }));
+
+    return [...localMatches, ...taskHits, ...commentHits];
+  }, [boards, query, navigate, onCreateBoard, searchResults]);
 
   const run = (item?: CommandItem) => {
     onClose();
@@ -67,7 +134,7 @@ const CommandMenu = ({ open, onClose, onCreateBoard }: CommandMenuProps) => {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive((a) => Math.min(a + 1, items.length - 1));
+      setActive((a) => Math.min(a + 1, Math.max(0, items.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActive((a) => Math.max(a - 1, 0));
@@ -106,7 +173,7 @@ const CommandMenu = ({ open, onClose, onCreateBoard }: CommandMenuProps) => {
                   setActive(0);
                 }}
                 onKeyDown={onKeyDown}
-                placeholder="Search boards or run a command…"
+                placeholder="Search boards, tasks, comments, or run a command…"
                 className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-faint"
               />
             </div>
@@ -126,9 +193,12 @@ const CommandMenu = ({ open, onClose, onCreateBoard }: CommandMenuProps) => {
                     )}
                   >
                     {item.color ? (
-                      <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: item.color }} />
+                      <span
+                        className="h-3.5 w-3.5 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                      />
                     ) : (
-                      <item.icon className="h-4 w-4" />
+                      <item.icon className="h-4 w-4 shrink-0" />
                     )}
                     <span className="flex-1 truncate">{item.label}</span>
                     {item.sub && <span className="text-[11px] text-faint">{item.sub}</span>}

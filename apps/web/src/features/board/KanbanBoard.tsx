@@ -2,27 +2,22 @@
 // KanbanBoard — @dnd-kit powered drag & drop
 // ============================================
 
-import { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   DndContext,
-  closestCorners,
+  DragOverlay,
   PointerSensor,
+  closestCorners,
   useSensor,
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
-  type DragOverEvent,
-  DragOverlay,
 } from "@dnd-kit/core";
-import {
-  SortableContext,
-  verticalListSortingStrategy,
-  useSortable,
-} from "@dnd-kit/sortable";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Plus, Sparkles, GripVertical, Calendar } from "lucide-react";
+import { Calendar, GripVertical, Plus } from "lucide-react";
 import { cn } from "@taskflow/utils";
-import type { MockTask, MockColumn } from "../../lib/mockData";
+import type { ColumnDTO, TaskDTO } from "../../types/models";
 
 const priorityColor: Record<string, string> = {
   low: "#0ea5e9",
@@ -38,15 +33,22 @@ const formatShortDate = (iso: string | null): string | null => {
 };
 
 interface KanbanBoardProps {
-  columns: MockColumn[];
-  tasks: MockTask[];
-  onTaskClick: (task: MockTask) => void;
+  columns: ColumnDTO[];
+  tasks: TaskDTO[];
+  onTaskClick: (task: TaskDTO) => void;
   onAddTask: (columnId: string) => void;
   onMoveTask: (taskId: string, columnId: string, position: number) => void;
   onAddColumn: () => void;
 }
 
-const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAddColumn }: KanbanBoardProps) => {
+const KanbanBoard = ({
+  columns,
+  tasks,
+  onTaskClick,
+  onAddTask,
+  onMoveTask,
+  onAddColumn,
+}: KanbanBoardProps) => {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -54,12 +56,14 @@ const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAdd
   );
 
   const tasksByColumn = useMemo(() => {
-    const map: Record<string, MockTask[]> = {};
-    columns.forEach((c) => { map[c.id] = []; });
-    tasks.forEach((t) => {
-      if (map[t.column_id]) map[t.column_id]!.push(t);
+    const map: Record<string, TaskDTO[]> = {};
+    columns.forEach((c) => {
+      map[c.id] = [];
     });
-    // Sort by position
+    tasks.forEach((t) => {
+      const arr = map[t.column_id];
+      if (arr) arr.push(t);
+    });
     Object.values(map).forEach((arr) => arr.sort((a, b) => a.position - b.position));
     return map;
   }, [columns, tasks]);
@@ -70,10 +74,6 @@ const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAdd
     setActiveId(event.active.id as string);
   };
 
-  const handleDragOver = (_event: DragOverEvent) => {
-    // Could implement cross-column preview here
-  };
-
   const handleDragEnd = (event: DragEndEvent) => {
     setActiveId(null);
     const { active, over } = event;
@@ -82,18 +82,16 @@ const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAdd
     const taskId = active.id as string;
     const overId = over.id as string;
 
-    // Determine target column
     let targetColumnId: string;
     let position: number;
 
-    // Check if dropped over a column directly
     const isColumn = columns.some((c) => c.id === overId);
     if (isColumn) {
       targetColumnId = overId;
       const colTasks = tasksByColumn[targetColumnId] || [];
-      position = colTasks.length > 0 ? colTasks[colTasks.length - 1]!.position + 1000 : 1000;
+      const last = colTasks[colTasks.length - 1];
+      position = last ? last.position + 1000 : 1000;
     } else {
-      // Dropped over another task
       const overTask = tasks.find((t) => t.id === overId);
       if (!overTask) return;
       targetColumnId = overTask.column_id;
@@ -108,7 +106,6 @@ const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAdd
       sensors={sensors}
       collisionDetection={closestCorners}
       onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
       <div className="flex h-full gap-4 overflow-x-auto px-6 pb-6">
@@ -122,7 +119,6 @@ const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAdd
           />
         ))}
 
-        {/* Add column */}
         <button
           onClick={onAddColumn}
           className="flex h-fit min-w-[280px] items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-surface-2/30 px-6 py-10 text-sm font-medium text-faint transition-all duration-200 hover:border-brand-300 hover:bg-brand-50/30 hover:text-brand-600"
@@ -131,19 +127,15 @@ const KanbanBoard = ({ columns, tasks, onTaskClick, onAddTask, onMoveTask, onAdd
         </button>
       </div>
 
-      <DragOverlay>
-        {activeTask && <TaskCard task={activeTask} isDragging />}
-      </DragOverlay>
+      <DragOverlay>{activeTask && <TaskCard task={activeTask} isDragging />}</DragOverlay>
     </DndContext>
   );
 };
 
-// ── Column ──
-
 interface ColumnProps {
-  column: MockColumn;
-  tasks: MockTask[];
-  onTaskClick: (task: MockTask) => void;
+  column: ColumnDTO;
+  tasks: TaskDTO[];
+  onTaskClick: (task: TaskDTO) => void;
   onAddTask: () => void;
 }
 
@@ -152,7 +144,6 @@ const Column = ({ column, tasks, onTaskClick, onAddTask }: ColumnProps) => {
 
   return (
     <div className="flex min-w-[280px] max-w-[320px] flex-1 flex-col">
-      {/* Column header */}
       <div className="mb-3 flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-ink">{column.title}</h3>
@@ -160,12 +151,14 @@ const Column = ({ column, tasks, onTaskClick, onAddTask }: ColumnProps) => {
             {tasks.length}
           </span>
         </div>
-        <button onClick={onAddTask} className="rounded-lg p-1 text-faint transition-colors hover:bg-surface-2 hover:text-brand-600">
+        <button
+          onClick={onAddTask}
+          className="rounded-lg p-1 text-faint transition-colors hover:bg-surface-2 hover:text-brand-600"
+        >
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      {/* Sortable task list */}
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy} id={column.id}>
         <div className="flex flex-1 flex-col gap-2.5 rounded-2xl bg-surface-2/40 p-2.5">
           {tasks.map((task) => (
@@ -190,10 +183,10 @@ const Column = ({ column, tasks, onTaskClick, onAddTask }: ColumnProps) => {
   );
 };
 
-// ── Sortable task ──
-
-const SortableTask = ({ task, onClick }: { task: MockTask; onClick: () => void }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
+const SortableTask = ({ task, onClick }: { task: TaskDTO; onClick: () => void }) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: task.id,
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -208,10 +201,8 @@ const SortableTask = ({ task, onClick }: { task: MockTask; onClick: () => void }
   );
 };
 
-// ── Task card ──
-
 interface TaskCardProps {
-  task: MockTask;
+  task: TaskDTO;
   onClick?: () => void;
   isDragging?: boolean;
   dragListeners?: Record<string, unknown>;
@@ -231,7 +222,6 @@ const TaskCard = ({ task, onClick, isDragging, dragListeners }: TaskCardProps) =
       )}
     >
       <div className="flex items-start gap-2">
-        {/* Drag handle */}
         <span
           {...(dragListeners || {})}
           className="mt-0.5 shrink-0 cursor-grab text-faint opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
@@ -240,16 +230,30 @@ const TaskCard = ({ task, onClick, isDragging, dragListeners }: TaskCardProps) =
         </span>
 
         <div className="min-w-0 flex-1">
-          {/* Priority dot + title */}
           <div className="flex items-start gap-2">
             <span
               className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: priorityColor[task.priority] || "#94a3b8" }}
             />
-            <p className="line-clamp-2 text-[13px] font-medium leading-snug text-ink">{task.title}</p>
+            <p className="line-clamp-2 text-[13px] font-medium leading-snug text-ink">
+              {task.title}
+            </p>
           </div>
 
-          {/* Meta row */}
+          {task.labels && task.labels.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {task.labels.slice(0, 3).map((lbl) => (
+                <span
+                  key={lbl.id}
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  style={{ backgroundColor: `${lbl.color}1a`, color: lbl.color }}
+                >
+                  {lbl.name}
+                </span>
+              ))}
+            </div>
+          )}
+
           <div className="mt-2.5 flex items-center gap-2">
             <span
               className="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize"
@@ -268,7 +272,10 @@ const TaskCard = ({ task, onClick, isDragging, dragListeners }: TaskCardProps) =
             )}
 
             {task.assignee_name && (
-              <span className="ml-auto brand-gradient grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ring-2 ring-surface">
+              <span
+                title={task.assignee_name}
+                className="ml-auto brand-gradient grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white ring-2 ring-surface"
+              >
                 {task.assignee_name.charAt(0)}
               </span>
             )}

@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Activity, X } from "lucide-react";
 import { Avatar } from "@taskflow/ui";
 import { relativeTime } from "@taskflow/utils";
-import { activitiesFor, type MockActivity } from "../../lib/mockData";
+import { activityApi } from "../../services/endpoints";
+import type { ActivityDTO } from "../../types/models";
 
 interface ActivityFeedProps {
   open: boolean;
@@ -12,18 +13,30 @@ interface ActivityFeedProps {
 }
 
 const ActivityFeed = ({ open, onClose, boardId }: ActivityFeedProps) => {
-  const [activities, setActivities] = useState<MockActivity[]>([]);
+  const [activities, setActivities] = useState<ActivityDTO[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !boardId) return;
+    let active = true;
     setLoading(true);
-    // Simulate async fetch
-    const timer = setTimeout(() => {
-      setActivities(activitiesFor(boardId));
-      setLoading(false);
-    }, 300);
-    return () => clearTimeout(timer);
+    activityApi
+      .list(boardId)
+      .then((list) => {
+        if (active) {
+          setActivities(list);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setActivities([]);
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [open, boardId]);
 
   return (
@@ -42,13 +55,20 @@ const ActivityFeed = ({ open, onClose, boardId }: ActivityFeedProps) => {
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "tween", duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }}
+            transition={{
+              type: "tween",
+              duration: 0.3,
+              ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
+            }}
           >
             <div className="flex items-center justify-between border-b px-4 py-4">
               <h3 className="flex items-center gap-2 font-display text-sm font-semibold tracking-tight">
                 <Activity className="h-4 w-4 text-brand-500" /> Activity
               </h3>
-              <button onClick={onClose} className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink">
+              <button
+                onClick={onClose}
+                className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -66,10 +86,22 @@ const ActivityFeed = ({ open, onClose, boardId }: ActivityFeedProps) => {
                 <ul className="space-y-1">
                   {activities.map((a) => (
                     <li key={a.id} className="flex gap-3 rounded-lg px-2 py-2 hover:bg-surface-2">
-                      <Avatar name={a.user_name || "System"} id={a.user_id || a.id} size="xs" />
+                      <Avatar
+                        name={a.user_name || "System"}
+                        id={a.user_id || a.id}
+                        src={a.user_avatar}
+                        size="xs"
+                      />
                       <div className="min-w-0">
-                        <p className="text-sm leading-snug text-muted">{a.message}</p>
-                        <p className="mt-0.5 text-[11px] text-faint">{relativeTime(a.created_at)}</p>
+                        <p className="text-sm leading-snug text-muted">
+                          <span className="font-medium text-ink">
+                            {a.user_name || "Teammate"}
+                          </span>{" "}
+                          · {a.message || a.action}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-faint">
+                          {relativeTime(a.created_at)}
+                        </p>
                       </div>
                     </li>
                   ))}

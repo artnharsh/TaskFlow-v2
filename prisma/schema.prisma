@@ -143,13 +143,14 @@ model RefreshToken {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   user_id    String   @db.Uuid
   token_hash String   @unique
-  family     String   @unique
+  family     String
   is_revoked Boolean  @default(false)
   expires_at DateTime @db.Timestamptz
   created_at DateTime @default(now()) @db.Timestamptz
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
+  @@index([family], name: "idx_refresh_tokens_family")
   @@map("refresh_tokens")
 }
 
@@ -243,6 +244,7 @@ model Board {
   activities   Activity[]
   ai_insights  AIInsight[]
   knowledge_docs KnowledgeDocument[]
+  custom_field_definitions CustomFieldDefinition[]
 
   @@index([owner_id], name: "idx_boards_owner")
   @@map("boards")

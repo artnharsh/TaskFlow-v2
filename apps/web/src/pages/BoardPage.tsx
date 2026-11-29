@@ -1,19 +1,17 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
-import { useParams, Link, useOutletContext } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useOutletContext, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Sparkles, FileText, Users, Activity, Search, ChevronLeft, Plus } from "lucide-react";
+import { Activity, ChevronLeft, FileText, Search, Sparkles, Users } from "lucide-react";
 import { Button, PromptDialog } from "@taskflow/ui";
-import { cn } from "@taskflow/utils";
-import { useBoardDetailStore } from "../stores/boardDetailStore";
-import { useAuthStore } from "../stores/authStore";
-import Topbar from "../layouts/Topbar";
-import KanbanBoard from "../features/board/KanbanBoard";
-import TaskModal from "../features/board/TaskModal";
-import MembersModal from "../features/board/MembersModal";
-import ActivityFeed from "../features/board/ActivityFeed";
 import AIGenerateModal from "../features/ai/AIGenerateModal";
 import AISummaryModal from "../features/ai/AISummaryModal";
-import type { MockTask } from "../lib/mockData";
+import ActivityFeed from "../features/board/ActivityFeed";
+import KanbanBoard from "../features/board/KanbanBoard";
+import MembersModal from "../features/board/MembersModal";
+import TaskModal from "../features/board/TaskModal";
+import Topbar from "../layouts/Topbar";
+import { useBoardDetailStore } from "../stores/boardDetailStore";
+import type { TaskDTO } from "../types/models";
 
 const PRIORITIES = [
   { value: "low", label: "Low" },
@@ -22,31 +20,41 @@ const PRIORITIES = [
   { value: "urgent", label: "Urgent" },
 ];
 
-interface LayoutCtx { openCreateBoard?: () => void }
+interface LayoutCtx {
+  openCreateBoard?: () => void;
+}
 
 const BoardPage = () => {
   const { boardId } = useParams<{ boardId: string }>();
   const ctx = useOutletContext<LayoutCtx>() || {};
   const store = useBoardDetailStore();
-  const user = useAuthStore((s) => s.user);
+  const loadBoard = useBoardDetailStore((s) => s.loadBoard);
+  const clearBoard = useBoardDetailStore((s) => s.clear);
 
-  // Modal states
-  const [taskModal, setTaskModal] = useState<{ open: boolean; task: MockTask | null; columnId: string | null }>({ open: false, task: null, columnId: null });
-  const [aiGen, setAiGen] = useState<{ open: boolean; columnId: string | null }>({ open: false, columnId: null });
+  const [taskModal, setTaskModal] = useState<{
+    open: boolean;
+    task: TaskDTO | null;
+    columnId: string | null;
+  }>({ open: false, task: null, columnId: null });
+  const [aiGen, setAiGen] = useState<{ open: boolean; columnId: string | null }>({
+    open: false,
+    columnId: null,
+  });
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [addColumnOpen, setAddColumnOpen] = useState(false);
 
-  // Filter states
   const [filterPriority, setFilterPriority] = useState("");
   const [filterAssignee, setFilterAssignee] = useState("");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (boardId) store.loadBoard(boardId);
-    return () => store.clear();
-  }, [boardId]);
+    if (boardId) {
+      void loadBoard(boardId);
+    }
+    return () => clearBoard();
+  }, [boardId, loadBoard, clearBoard]);
 
   const filteredTasks = useMemo(() => {
     if (!store.detail) return [];
@@ -55,13 +63,16 @@ const BoardPage = () => {
       if (filterAssignee && t.assignee_id !== filterAssignee) return false;
       if (search) {
         const q = search.toLowerCase();
-        if (!t.title.toLowerCase().includes(q) && !(t.description || "").toLowerCase().includes(q)) return false;
+        if (
+          !t.title.toLowerCase().includes(q) &&
+          !(t.description || "").toLowerCase().includes(q)
+        ) {
+          return false;
+        }
       }
       return true;
     });
   }, [store.detail, filterPriority, filterAssignee, search]);
-
-  const canManage = true; // Demo: user is always owner
 
   if (store.loading) {
     return (
@@ -72,7 +83,9 @@ const BoardPage = () => {
             <div key={i} className="flex-1">
               <div className="skeleton mb-3 h-10 rounded-xl" />
               <div className="space-y-3">
-                {[0, 1, 2].map((j) => <div key={j} className="skeleton h-24 rounded-2xl" />)}
+                {[0, 1, 2].map((j) => (
+                  <div key={j} className="skeleton h-24 rounded-2xl" />
+                ))}
               </div>
             </div>
           ))}
@@ -85,7 +98,9 @@ const BoardPage = () => {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
         <p className="text-lg font-semibold">Couldn't load this board</p>
-        <Link to="/dashboard"><Button variant="outline">Back to dashboard</Button></Link>
+        <Link to="/dashboard">
+          <Button variant="outline">Back to dashboard</Button>
+        </Link>
       </div>
     );
   }
@@ -93,6 +108,9 @@ const BoardPage = () => {
   const board = store.detail.board;
   const columns = store.detail.columns;
   const members = store.detail.members;
+  const labels = store.detail.labels;
+  const canManage = store.detail.role === "owner" || store.detail.role === "admin";
+  const canEdit = store.detail.role !== "viewer";
 
   const actions = (
     <div className="flex items-center gap-2">
@@ -105,9 +123,14 @@ const BoardPage = () => {
       <Button size="sm" variant="outline" onClick={() => setSummaryOpen(true)}>
         <FileText className="h-4 w-4" /> <span className="hidden lg:inline">Summary</span>
       </Button>
-      <Button size="sm" onClick={() => setAiGen({ open: true, columnId: columns[0]?.id || null })}>
-        <Sparkles className="h-4 w-4" /> <span className="hidden lg:inline">AI tasks</span>
-      </Button>
+      {canEdit && (
+        <Button
+          size="sm"
+          onClick={() => setAiGen({ open: true, columnId: columns[0]?.id || null })}
+        >
+          <Sparkles className="h-4 w-4" /> <span className="hidden lg:inline">AI tasks</span>
+        </Button>
+      )}
     </div>
   );
 
@@ -116,8 +139,13 @@ const BoardPage = () => {
       <Topbar
         title={
           <span className="flex items-center gap-2">
-            <Link to="/dashboard" className="text-faint hover:text-ink md:hidden"><ChevronLeft className="h-4 w-4" /></Link>
-            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: board.color }} />
+            <Link to="/dashboard" className="text-faint hover:text-ink md:hidden">
+              <ChevronLeft className="h-4 w-4" />
+            </Link>
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ backgroundColor: board.color || "#2f8159" }}
+            />
             {board.title}
           </span>
         }
@@ -126,43 +154,81 @@ const BoardPage = () => {
         onCreateBoard={ctx.openCreateBoard}
       />
 
-      {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-2.5 px-6 py-3.5">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tasks"
-            className="h-9 w-52 rounded-full border border-line bg-surface pl-9 pr-4 text-xs shadow-[var(--shadow-card)] outline-none transition-all duration-200 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tasks"
+            className="h-9 w-52 rounded-full border border-line bg-surface pl-9 pr-4 text-xs shadow-[var(--shadow-card)] outline-none transition-all duration-200 focus:border-brand-500/50 focus:ring-2 focus:ring-brand-500/15"
+          />
         </div>
-        <select value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)}
-          className="h-9 rounded-full border border-line bg-surface px-4 text-xs shadow-[var(--shadow-card)] outline-none">
+        <select
+          value={filterPriority}
+          onChange={(e) => setFilterPriority(e.target.value)}
+          className="h-9 rounded-full border border-line bg-surface px-4 text-xs shadow-[var(--shadow-card)] outline-none"
+        >
           <option value="">All priorities</option>
-          {PRIORITIES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+          {PRIORITIES.map((p) => (
+            <option key={p.value} value={p.value}>
+              {p.label}
+            </option>
+          ))}
         </select>
-        <select value={filterAssignee} onChange={(e) => setFilterAssignee(e.target.value)}
-          className="h-9 rounded-full border border-line bg-surface px-4 text-xs shadow-[var(--shadow-card)] outline-none">
+        <select
+          value={filterAssignee}
+          onChange={(e) => setFilterAssignee(e.target.value)}
+          className="h-9 rounded-full border border-line bg-surface px-4 text-xs shadow-[var(--shadow-card)] outline-none"
+        >
           <option value="">All assignees</option>
-          {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {members.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
         </select>
         {(filterPriority || filterAssignee || search) && (
-          <button onClick={() => { setFilterPriority(""); setFilterAssignee(""); setSearch(""); }}
-            className="rounded-full px-3 py-1.5 text-xs font-medium text-faint transition-colors hover:bg-surface-2 hover:text-ink">Clear</button>
+          <button
+            onClick={() => {
+              setFilterPriority("");
+              setFilterAssignee("");
+              setSearch("");
+            }}
+            className="rounded-full px-3 py-1.5 text-xs font-medium text-faint transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            Clear
+          </button>
         )}
-        <span className="ml-auto rounded-full bg-surface-2 px-3 py-1 text-xs font-medium tabular text-muted">{filteredTasks.length} tasks</span>
+        <span className="ml-auto rounded-full bg-surface-2 px-3 py-1 text-xs font-medium tabular text-muted">
+          {filteredTasks.length} tasks
+        </span>
       </div>
 
-      {/* Kanban board */}
       <div className="flex-1 overflow-hidden pt-4">
         <KanbanBoard
           columns={columns}
           tasks={filteredTasks}
           onTaskClick={(task) => setTaskModal({ open: true, task, columnId: task.column_id })}
-          onAddTask={(columnId) => setTaskModal({ open: true, task: null, columnId })}
-          onMoveTask={(taskId, columnId, position) => store.moveTask(taskId, columnId, position)}
-          onAddColumn={() => setAddColumnOpen(true)}
+          onAddTask={(columnId) => {
+            if (!canEdit) return toast.error("Viewers cannot create tasks");
+            setTaskModal({ open: true, task: null, columnId });
+          }}
+          onMoveTask={async (taskId, columnId, position) => {
+            if (!canEdit) return toast.error("Viewers cannot move tasks");
+            try {
+              await store.moveTask(taskId, columnId, position);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Failed to move task");
+            }
+          }}
+          onAddColumn={() => {
+            if (!canEdit) return toast.error("Viewers cannot add columns");
+            setAddColumnOpen(true);
+          }}
         />
       </div>
 
-      {/* ── Modals ── */}
       <TaskModal
         open={taskModal.open}
         onClose={() => setTaskModal({ open: false, task: null, columnId: null })}
@@ -170,20 +236,33 @@ const BoardPage = () => {
         defaultColumnId={taskModal.columnId}
         columns={columns}
         members={members}
-        onSave={(data) => {
-          if (taskModal.task) {
-            store.updateTask(taskModal.task.id, data);
-            toast.success("Task updated");
-          } else {
-            store.addTask({ ...data, column_id: taskModal.columnId || columns[0]?.id || "" });
-            toast.success("Task created");
+        labels={labels}
+        canEdit={canEdit}
+        onSave={async (data) => {
+          try {
+            if (taskModal.task) {
+              await store.updateTask(taskModal.task.id, data);
+              toast.success("Task updated");
+            } else {
+              await store.addTask({
+                ...data,
+                column_id: data.column_id || taskModal.columnId || columns[0]?.id || "",
+              });
+              toast.success("Task created");
+            }
+            setTaskModal({ open: false, task: null, columnId: null });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Failed to save task");
           }
-          setTaskModal({ open: false, task: null, columnId: null });
         }}
-        onDelete={(taskId) => {
-          store.removeTask(taskId);
-          toast.success("Task deleted");
-          setTaskModal({ open: false, task: null, columnId: null });
+        onDelete={async (taskId) => {
+          try {
+            await store.removeTask(taskId);
+            toast.success("Task deleted");
+            setTaskModal({ open: false, task: null, columnId: null });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Failed to delete task");
+          }
         }}
       />
 
@@ -204,7 +283,6 @@ const BoardPage = () => {
       <MembersModal
         open={membersOpen}
         onClose={() => setMembersOpen(false)}
-        boardId={boardId || ""}
         members={members}
         canManage={canManage}
         ownerId={board.owner_id}
@@ -224,9 +302,13 @@ const BoardPage = () => {
         label="Column name"
         placeholder="e.g. Backlog"
         submitLabel="Add column"
-        onSubmit={(name) => {
-          store.addColumn({ title: name });
-          setAddColumnOpen(false);
+        onSubmit={async (name) => {
+          try {
+            await store.addColumn({ title: name });
+            setAddColumnOpen(false);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Failed to add column");
+          }
         }}
       />
     </>

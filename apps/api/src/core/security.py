@@ -9,36 +9,42 @@ Auth strategy: Access + Refresh token rotation with token family reuse detection
   the entire family is revoked (indicates a stolen token).
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import uuid4
 
+import bcrypt
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from src.config.settings import settings
+from src.core.exceptions import BadRequest
 
-# ── Password hashing ──
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+MAX_BCRYPT_BYTES = 72
 
 
 def hash_password(password: str) -> str:
     """Hash a plaintext password with bcrypt."""
-    return pwd_context.hash(password)
+    pw_bytes = password.encode("utf-8")
+    if len(pw_bytes) > MAX_BCRYPT_BYTES:
+        raise BadRequest("Password must be 72 bytes or fewer")
+    return bcrypt.hashpw(pw_bytes, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
     """Verify a plaintext password against a bcrypt hash."""
-    return pwd_context.verify(plain, hashed)
+    plain_bytes = plain.encode("utf-8")
+    if len(plain_bytes) > MAX_BCRYPT_BYTES:
+        return False
+    try:
+        return bcrypt.checkpw(plain_bytes, hashed.encode("utf-8"))
+    except ValueError:
+        return False
 
 
-# ── JWT Tokens ──
-
-
-def create_access_token(user_id: str, extra: dict | None = None) -> str:
+def create_access_token(user_id: str, extra: dict[str, Any] | None = None) -> str:
     """Create a short-lived JWT access token."""
-    now = datetime.now(timezone.utc)
-    payload = {
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = {
         "sub": user_id,
         "type": "access",
         "iat": now,
@@ -47,7 +53,7 @@ def create_access_token(user_id: str, extra: dict | None = None) -> str:
     }
     if extra:
         payload.update(extra)
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return cast(str, jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm))
 
 
 def create_refresh_token(user_id: str, family: str | None = None) -> tuple[str, str, datetime]:
@@ -56,15 +62,12 @@ def create_refresh_token(user_id: str, family: str | None = None) -> tuple[str, 
 
     Returns:
         (encoded_token, family_id, expires_at)
-
-    The family ID groups refresh tokens together — if a token from the same
-    family is used twice, all tokens in that family should be revoked.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(days=settings.jwt_refresh_expiry_days)
     family = family or uuid4().hex
 
-    payload = {
+    payload: dict[str, Any] = {
         "sub": user_id,
         "type": "refresh",
         "family": family,
@@ -72,21 +75,24 @@ def create_refresh_token(user_id: str, family: str | None = None) -> tuple[str, 
         "exp": expires_at,
         "jti": uuid4().hex,
     }
-    token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    token = cast(str, jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm))
     return token, family, expires_at
 
 
-def decode_token(token: str) -> dict:
+def decode_token(token: str) -> dict[str, Any]:
     """
     Decode and validate a JWT token.
 
     Raises:
         JWTError: If the token is invalid, expired, or malformed.
     """
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    return cast(
+        dict[str, Any],
+        jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm]),
+    )
 
 
-def decode_token_safe(token: str) -> dict | None:
+def decode_token_safe(token: str) -> dict[str, Any] | None:
     """Decode a JWT token, returning None on failure instead of raising."""
     try:
         return decode_token(token)

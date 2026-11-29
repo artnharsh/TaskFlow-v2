@@ -1,20 +1,24 @@
 // ============================================
-// Board Store — Zustand (replaces BoardsContext)
+// Board Store — Zustand (backed by /api/v1/boards)
 // ============================================
 
 import { create } from "zustand";
-import type { MockBoard } from "../lib/mockData";
-import { boards as mockBoards, createBoard as mockCreateBoard } from "../lib/mockData";
+import { boardsApi } from "../services/endpoints";
+import type { BoardListItemDTO } from "../types/models";
 
 interface BoardState {
-  boards: MockBoard[];
+  boards: BoardListItemDTO[];
   loading: boolean;
 
-  // Actions
   fetchBoards: () => Promise<void>;
-  createBoard: (data: { title: string; description?: string; color?: string }) => Promise<MockBoard>;
-  removeBoard: (id: string) => void;
-  updateBoardInList: (id: string, data: Partial<MockBoard>) => void;
+  createBoard: (data: {
+    title: string;
+    description?: string;
+    color?: string;
+  }) => Promise<BoardListItemDTO>;
+  removeBoard: (id: string) => Promise<void>;
+  updateBoardInList: (id: string, data: Partial<BoardListItemDTO>) => void;
+  reset: () => void;
 }
 
 export const useBoardStore = create<BoardState>((set) => ({
@@ -22,18 +26,23 @@ export const useBoardStore = create<BoardState>((set) => ({
   loading: true,
 
   fetchBoards: async () => {
-    // Mock: instant
-    await new Promise((r) => setTimeout(r, 300));
-    set({ boards: [...mockBoards], loading: false });
+    set({ loading: true });
+    try {
+      const boards = await boardsApi.list();
+      set({ boards, loading: false });
+    } catch {
+      set({ boards: [], loading: false });
+    }
   },
 
   createBoard: async (data) => {
-    const board = mockCreateBoard(data);
-    set((s) => ({ boards: [board, ...s.boards] }));
-    return board;
+    const detail = await boardsApi.create(data);
+    set((s) => ({ boards: [detail.board, ...s.boards] }));
+    return detail.board;
   },
 
-  removeBoard: (id) => {
+  removeBoard: async (id) => {
+    await boardsApi.delete(id);
     set((s) => ({ boards: s.boards.filter((b) => b.id !== id) }));
   },
 
@@ -42,4 +51,6 @@ export const useBoardStore = create<BoardState>((set) => ({
       boards: s.boards.map((b) => (b.id === id ? { ...b, ...data } : b)),
     }));
   },
+
+  reset: () => set({ boards: [], loading: true }),
 }));

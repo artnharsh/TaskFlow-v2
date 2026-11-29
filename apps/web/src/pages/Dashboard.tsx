@@ -11,7 +11,7 @@ import { cn } from "@taskflow/utils";
 import { useBoardStore } from "../stores/boardStore";
 import { useAuthStore } from "../stores/authStore";
 import Topbar from "../layouts/Topbar";
-import type { MockBoard } from "../lib/mockData";
+import type { BoardListItemDTO } from "../types/models";
 
 const relativeTime = (iso: string): string => {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -165,7 +165,7 @@ const Legend = ({ color, label, value }: { color: string; label: string; value: 
 
 const barShade = (pct: number) => pct >= 0.8 ? "#1d5038" : pct >= 0.5 ? "#2f8159" : pct >= 0.25 ? "#57a47b" : "#8bc4a4";
 
-const TasksByBoard = ({ boards, className }: { boards: MockBoard[]; className?: string }) => {
+const TasksByBoard = ({ boards, className }: { boards: BoardListItemDTO[]; className?: string }) => {
   const max = Math.max(1, ...boards.map((b) => Number(b.task_count || 0)));
   const total = boards.reduce((s, b) => s + Number(b.task_count || 0), 0);
   return (
@@ -223,7 +223,7 @@ const TasksByBoard = ({ boards, className }: { boards: MockBoard[]; className?: 
   );
 };
 
-const WorkspaceDonut = ({ owned, shared, boards = [], className }: { owned: number; shared: number; boards: MockBoard[]; className?: string }) => {
+const WorkspaceDonut = ({ owned, shared, boards = [], className }: { owned: number; shared: number; boards: BoardListItemDTO[]; className?: string }) => {
   const total = owned + shared;
   const R = 56, SW = 16, C = 2 * Math.PI * R;
   const ownedLen = total ? (owned / total) * C : 0;
@@ -231,7 +231,7 @@ const WorkspaceDonut = ({ owned, shared, boards = [], className }: { owned: numb
   const totalTasks = boards.reduce((s, b) => s + Number(b.task_count || 0), 0);
   const avg = total ? Math.round(totalTasks / total) : 0;
   const active = boards.filter((b) => Number(b.task_count || 0) > 0).length;
-  const busiest = boards.reduce<MockBoard | null>((a, b) => (Number(b.task_count || 0) > Number(a?.task_count || 0) ? b : a), null);
+  const busiest = boards.reduce<BoardListItemDTO | null>((a, b) => (Number(b.task_count || 0) > Number(a?.task_count || 0) ? b : a), null);
 
   return (
     <div className={cn("flex flex-col rounded-3xl border border-line bg-surface p-6 shadow-[var(--shadow-card)]", className)}>
@@ -278,7 +278,7 @@ const StatRow = ({ label, value }: { label: string; value: string | number }) =>
   </div>
 );
 
-const RecentBoards = ({ boards, className }: { boards: MockBoard[]; className?: string }) => (
+const RecentBoards = ({ boards, className }: { boards: BoardListItemDTO[]; className?: string }) => (
   <div className={cn("flex flex-col rounded-3xl border border-line bg-surface p-6 shadow-[var(--shadow-card)]", className)}>
     <SectionTitle icon={Clock} hint="Pick up where you left off">Jump back in</SectionTitle>
     <div className="flex flex-col gap-0.5">

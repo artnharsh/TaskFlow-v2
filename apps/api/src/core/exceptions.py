@@ -6,11 +6,10 @@ Consistent JSON error responses across the API.
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-
 # ── Exception Classes ──
 
 
-class AppException(Exception):
+class AppException(Exception):  # noqa: N818
     """Base application exception."""
 
     def __init__(self, message: str, status_code: int = 400, code: str = "BAD_REQUEST"):

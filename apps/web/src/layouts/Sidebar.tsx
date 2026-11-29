@@ -187,7 +187,7 @@ const Sidebar = ({ collapsed, onToggle, onCreateBoard, onCommand }: SidebarProps
           {!collapsed && <span className="flex-1 truncate text-left">Help & search</span>}
         </button>
         <button
-          onClick={() => { logout(); navigate("/login"); }}
+          onClick={async () => { await logout(); navigate("/login"); }}
           title={collapsed ? "Log out" : undefined}
           className={cn(
             "group flex h-11 w-full items-center rounded-2xl text-sm font-medium text-muted transition-colors duration-200 hover:bg-priority-urgent/10 hover:text-priority-urgent",
